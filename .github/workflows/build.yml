@@ -1,0 +1,104 @@
+# Membangun APK HanyaJasa Proxy Android di server GitHub (tanpa Android SDK di laptop/VPS).
+# - Push ke main / pull request: APK diunggah sebagai artifact (tab Actions → run → Artifacts).
+# - Tag vX.Y.Z: versi APK = X.Y.Z, APK RILIS bertanda tangan kunci tetap dilampirkan ke GitHub Releases.
+#   Tag tanpa secret keystore sengaja GAGAL, supaya tidak pernah terbit rilis yang ditandatangani kunci berbeda
+#   (APK seperti itu tidak bisa dipasang menimpa versi lama, dan fitur "Cek pembaruan" di aplikasi jadi percuma).
+# Secret (Settings → Secrets and variables → Actions → New repository secret), lihat README bagian "Kunci tanda tangan":
+#   HJ_KEYSTORE_BASE64  isi base64 keystore hj.p12
+#   HJ_KEYSTORE_SANDI   sandi keystore (alias bawaan "notif"; sandi kunci = sandi keystore)
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Versi & keystore
+        env:
+          KS: ${{ secrets.HJ_KEYSTORE_BASE64 }}
+          KS_SANDI: ${{ secrets.HJ_KEYSTORE_SANDI }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSI="${GITHUB_REF_NAME#v}"
+            [[ "$VERSI" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Tag harus berbentuk vX.Y.Z (mis. v1.1.0), bukan $GITHUB_REF_NAME"; exit 1; }
+            echo "HJ_VERSI=$VERSI" >> "$GITHUB_ENV"
+          fi
+          if [ -n "$KS" ] && [ -n "$KS_SANDI" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/hj.p12"
+            echo "HJ_KEYSTORE=$RUNNER_TEMP/hj.p12" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::Secret HJ_KEYSTORE_BASE64 / HJ_KEYSTORE_SANDI belum diisi. Rilis dibatalkan (lihat README → Kunci tanda tangan)."
+            exit 1
+          fi
+
+      - name: Build APK
+        env:
+          HJ_KEYSTORE_SANDI: ${{ secrets.HJ_KEYSTORE_SANDI }}
+        run: |
+          mkdir -p hasil
+          if [ -n "${HJ_KEYSTORE:-}" ]; then
+            gradle --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk hasil/HanyaJasa-Proxy.apk
+          fi
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            gradle --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk hasil/HanyaJasa-Proxy-debug.apk
+          fi
+          ls -la hasil
+
+      - name: Periksa tanda tangan APK rilis
+        if: env.HJ_KEYSTORE != ''
+        env:
+          # SHA-256 sertifikat keystore HanyaJasa Proxy Android (lihat README → Kunci tanda tangan)
+          SHA_HARAPAN: a04521ad617f0b504f2a1c6ffdcfec156af778d251767ecd2e45046615cad9a9
+        run: |
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          # build-tools terbaru bisa butuh Java lebih baru dari 17; pakai Java 21 bawaan runner bila ada
+          if [ -n "${JAVA_HOME_21_X64:-}" ]; then export JAVA_HOME="$JAVA_HOME_21_X64"; export PATH="$JAVA_HOME/bin:$PATH"; fi
+          set +e
+          HASIL=$("$APKSIGNER" verify --print-certs hasil/HanyaJasa-Proxy.apk 2>&1)
+          KODE=$?
+          set -e
+          echo "$HASIL"
+          SHA=$(printf '%s\n' "$HASIL" | sed -nE 's/.*[Ss]igner.*certificate SHA-256 digest: ([0-9a-f]{64}).*/\1/p' | head -1)
+          if [ "$KODE" -ne 0 ] || [ -z "$SHA" ]; then
+            echo "::error::apksigner gagal (kode $KODE): $(printf '%s' "$HASIL" | tr '\n' ' ' | cut -c1-400)"
+            exit 1
+          fi
+          if [ "$SHA" != "$SHA_HARAPAN" ]; then
+            echo "::error::Sertifikat APK ($SHA) BUKAN keystore HanyaJasa Proxy Android ($SHA_HARAPAN). Periksa secret HJ_KEYSTORE_BASE64."
+            exit 1
+          fi
+          echo "::notice::APK ditandatangani keystore HanyaJasa Proxy Android (SHA-256 $SHA)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HanyaJasa-Proxy-apk
+          path: hasil/*.apk
+
+      - name: Lampirkan ke Releases (tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: hasil/HanyaJasa-Proxy.apk
+          generate_release_notes: true

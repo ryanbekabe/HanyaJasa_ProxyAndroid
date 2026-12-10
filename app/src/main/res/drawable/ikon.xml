@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon vektor: bola dunia putih di kotak biru HanyaJasa, titik hijau = tersambung lewat Indonesia -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#1D5FD1" android:pathData="M10,2h28a8,8 0 0 1 8,8v28a8,8 0 0 1 -8,8h-28a8,8 0 0 1 -8,-8v-28a8,8 0 0 1 8,-8z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.5" android:fillColor="#00000000"
+        android:pathData="M24,10a14,14 0 1 0 0.01,0z M10,24h28 M24,10c-5,4 -5,24 0,28 M24,10c5,4 5,24 0,28 M12.5,16h23 M12.5,32h23" />
+    <path android:fillColor="#22C55E" android:pathData="M37,37m-6,0a6,6 0 1 0 12,0a6,6 0 1 0 -12,0" />
+</vector>
